@@ -1,0 +1,58 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+secrets/
+
+# Logs / local state
+*.log
+.cache/
+
+# Build outputs — anchored to the repo root so source folders with the same
+# name (e.g. Rust src/bin/) are not ignored. Add nested output paths per project.
+/dist/
+/build/
+/out/
+/bin/
+/obj/
+/target/
+/coverage/
+
+# Editors / OS
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+.idea/
+*.swp
+*~
+.directory
+.DS_Store
+Thumbs.db
+desktop.ini
+.vs/
+*.user
+*.suo
+
+# Node.js
+node_modules/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Rust (Cargo.lock is intentionally committed)
+**/*.rs.bk
