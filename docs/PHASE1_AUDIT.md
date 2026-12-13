@@ -386,3 +386,8 @@ Chi tiết: `docs/reviews/PHASE9_REVIEW.md` mục 4.
 - `tests/pg_cluster.py`: `remove_tree()` thử lại và cảnh báo khi không xóa được thư mục tạm (trước đó lỗi bị nuốt, từng để lại thư mục rỗng).
 - Kết quả: 195 test OK (15 skip khi không có file Excel mẫu; 1 skip khi có).
 
+### 16.2 Lần chạy GitHub Actions đầu tiên (2026-12-13)
+- Codex review lại: không còn lỗi. Người dùng cho commit + push (giữ nguyên số liệu, repo công khai tạm thời). Đẩy nhánh `postgresql-desktop` (không commit thẳng lên `main`); workflow thêm trigger `push` mọi nhánh vì nút "Run workflow" chỉ có khi workflow nằm trên nhánh mặc định.
+- Lần chạy 1 (run 49120086183): **test lỗi trên Windows, bước build bị chặn đúng như thiết kế**. 9 module lỗi ở `setUpModule`: `initdb: could not open file ...\qlct-pg-...\pw for reading: Permission denied`. Nguyên nhân: Python 3.13+ trên Windows, `tempfile.mkdtemp` gắn ACL chỉ cho SYSTEM/Administrators/chủ sở hữu (CVE-2024-4030); `initdb`/`postgres` chạy dưới tài khoản quản trị tự hạ xuống token bị giới hạn (Administrators "deny-only") nên bị chặn. Lỗi của bộ test, không phải của phần mềm (phần mềm không chạy `initdb`). Sửa: `pg_cluster.cluster_root()` trên Windows tạo thư mục thường (kế thừa quyền của TEMP).
+- Tìm ra nguyên nhân các thư mục `/tmp/qlct-pg-*` rỗng bị bỏ lại (19 ở Phase 8, 9 ở mục 16.1, thêm 9 lúc 20:58): `TempCluster.start()` lỗi giữa chừng (ví dụ sandbox của reviewer chặn mở cổng — đúng 9 module dùng cluster) thì không dọn, vì `atexit` chỉ đăng ký khi bật thành công. Ghi chú cũ cho rằng do máy chủ thử giao diện là **sai**. Sửa: `start()` lỗi thì gọi `stop()` (xóa thư mục) rồi mới báo lỗi. +1 test; thử đột biến (bỏ bước dọn) → test FAIL.
+

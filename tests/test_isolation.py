@@ -57,6 +57,24 @@ class IsolationTests(unittest.TestCase):
             self.assertEqual(os.environ.get("QLCT_REQUIRE_PG"), "1")
             self.assertNotIn("QLCT_DB_HOST", os.environ)
 
+    def test_failed_start_leaves_no_temp_dir(self):
+        # Trước đây: initdb/pg_ctl lỗi (ví dụ không mở được cổng, thiếu quyền) -> thư mục tạm bị bỏ lại
+        from unittest import mock
+        if pg_cluster.find_bindir() is None:
+            self.skipTest("không có PostgreSQL")
+        cluster = pg_cluster.TempCluster()
+        real_run = cluster._run
+
+        def failing_run(*args):
+            if args[0] == "pg_ctl":
+                raise RuntimeError("pg_ctl lỗi: giả lập")
+            return real_run(*args)
+
+        with mock.patch.object(cluster, "_run", side_effect=failing_run):
+            with self.assertRaisesRegex(RuntimeError, "giả lập"):
+                cluster.start()
+        self.assertFalse(cluster.root.exists())
+
     def test_cluster_never_uses_default_port(self):
         # Cổng 5432 (PostgreSQL thật) bị bỏ qua kể cả khi hệ điều hành cấp đúng cổng đó
         from unittest import mock

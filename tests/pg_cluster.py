@@ -93,6 +93,22 @@ def remove_tree(path, attempts=10):
     return False
 
 
+def cluster_root():
+    """Thư mục tạm cho cluster PostgreSQL.
+
+    Windows + Python 3.13+: tempfile.mkdtemp gắn ACL chỉ cho SYSTEM, Administrators và chủ sở hữu
+    (CVE-2024-4030). Chạy dưới tài khoản quản trị, initdb/postgres tự hạ xuống token bị giới hạn
+    (Administrators chỉ còn "deny-only") nên không đọc được thư mục đó ("Permission denied").
+    Trên Windows tạo thư mục thường (kế thừa quyền của thư mục TEMP của người dùng).
+    """
+    if os.name != "nt":
+        return Path(tempfile.mkdtemp(prefix="qlct-pg-"))
+    import uuid
+    root = Path(tempfile.gettempdir()) / f"qlct-pg-{uuid.uuid4().hex[:12]}"
+    root.mkdir()          # không truyền mode: không gắn ACL riêng
+    return root
+
+
 REAL_PG_PORT = 5432
 
 
@@ -114,7 +130,7 @@ class TempCluster:
             if os.environ.get("QLCT_REQUIRE_PG") == "1":
                 raise RuntimeError(msg + " — QLCT_REQUIRE_PG=1 nên không được bỏ qua test")
             raise unittest.SkipTest(msg)
-        self.root = Path(tempfile.mkdtemp(prefix="qlct-pg-"))
+        self.root = cluster_root()
         self.data = self.root / "data"
         self.log = self.root / "server.log"
         self.port = free_port()
@@ -132,11 +148,19 @@ class TempCluster:
         return int(re.search(r"\(PostgreSQL\)\s+(\d+)", out).group(1))
 
     def start(self):
+        """Tạo và bật cluster. Lỗi giữa chừng (initdb/pg_ctl hỏng, không mở được cổng...) thì xóa thư mục
+        tạm trước khi báo lỗi: atexit chỉ được đăng ký khi bật thành công."""
+        try:
+            return self._start()
+        except BaseException:
+            self.stop()
+            raise
+
+    def _start(self):
         # Locale "builtin C.UTF-8" (lower() chuẩn Unicode cho tiếng Việt) có từ PostgreSQL 17.
         # Ứng dụng cũng yêu cầu PostgreSQL 17+ (xem scripts/setup_database.ps1).
         version = self.major_version()
         if version < MIN_PG_VERSION:
-            shutil.rmtree(self.root, ignore_errors=True)
             raise RuntimeError(f"Cần PostgreSQL {MIN_PG_VERSION}+ để chạy test, đang có {version} "
                                f"({self.bindir}). Đặt QLCT_PG_BINDIR tới bản mới hơn.")
         pwfile = self.root / "pw"
