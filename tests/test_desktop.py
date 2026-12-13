@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import unittest
@@ -397,6 +398,50 @@ class SelfTestTests(unittest.TestCase):
         with mock.patch.object(schema, "MIGRATIONS_DIR", Path(self.tmp.name) / "khong_co"):
             results = dict(launcher.self_test())
         self.assertIsNotNone(results["Migration (Alembic)"])
+
+    @staticmethod
+    def _pywebview_stream_patch():
+        """Giống webview/http.py trong bản đóng gói Windows: luồng None -> devnull mã hóa mặc định (cp1252)."""
+        if sys.stderr is None:
+            sys.stderr = open(os.devnull, "w", encoding="cp1252")
+        if sys.stdout is None:
+            sys.stdout = open(os.devnull, "w", encoding="cp1252")
+
+    def _without_console(self):
+        """Giả lập bản .exe không có console (sys.stdout/sys.stderr = None), khôi phục sau test."""
+        saved = sys.stdout, sys.stderr
+
+        def restore():
+            for stream in (sys.stdout, sys.stderr):
+                if stream not in saved and stream is not None:
+                    stream.close()
+            sys.stdout, sys.stderr = saved
+
+        self.addCleanup(restore)
+        sys.stdout = sys.stderr = None
+
+    def test_vietnamese_output_breaks_without_fix(self):
+        # Tái hiện lỗi trên CI: print chữ tiếng Việt ra luồng cp1252 của pywebview -> UnicodeEncodeError
+        self._without_console()
+        self._pywebview_stream_patch()
+        with self.assertRaises(UnicodeEncodeError):
+            print("KẾT QUẢ: ĐẠT", file=sys.stdout)
+
+    def test_std_streams_are_utf8_before_pywebview(self):
+        self._without_console()
+        launcher.ensure_std_streams()
+        stdout, stderr = sys.stdout, sys.stderr
+        self._pywebview_stream_patch()                 # pywebview thấy đã có luồng -> giữ nguyên
+        self.assertIs(sys.stdout, stdout)
+        self.assertIs(sys.stderr, stderr)
+        self.assertEqual(sys.stdout.encoding.lower().replace("-", ""), "utf8")
+        print("KẾT QUẢ: ĐẠT", file=sys.stdout)          # không lỗi
+        print("Lỗi: không kết nối được", file=sys.stderr)
+
+    def test_existing_streams_untouched(self):
+        saved = sys.stdout, sys.stderr
+        launcher.ensure_std_streams()
+        self.assertEqual((sys.stdout, sys.stderr), saved)
 
     def test_watchdog_is_cancelled_after_self_test(self):
         # Nếu đồng hồ chẩn đoán không bị hủy, sau 1 giây faulthandler THOÁT cả tiến trình test

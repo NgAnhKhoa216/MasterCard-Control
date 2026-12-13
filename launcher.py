@@ -68,6 +68,19 @@ class LocalWSGIServer(ThreadedWSGIServer):
             raise PortBusy(f"{self.server_address}: {err}") from err
 
 
+def ensure_std_streams():
+    """Bản .exe không có console: sys.stdout/sys.stderr là None.
+
+    pywebview (webview/http.py) khi được import trong bản đóng gói Windows tự thay chúng bằng
+    open(os.devnull, "w") với mã hóa mặc định của Windows (cp1252): ghi chữ tiếng Việt ra đó gây
+    UnicodeEncodeError (ví dụ logging in lỗi ra stderr, hoặc print), lỗi không bắt được thì bản .exe hiện
+    hộp thoại và đứng chờ. Gán trước luồng "nul" UTF-8 để pywebview giữ nguyên.
+    """
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8", errors="replace"))
+
+
 def setup_logging():
     """Ghi nhật ký ra file (bản .exe không có cửa sổ console) và ra màn hình nếu có."""
     handlers = []
@@ -223,17 +236,14 @@ def run_self_test(report=None):
         import faulthandler
         stack_file = open(f"{report}.stack.txt", "w", encoding="utf-8")
         faulthandler.dump_traceback_later(SELF_TEST_WATCHDOG, exit=True, file=stack_file)
-    streams_before = f"stdout={sys.stdout!r} stderr={sys.stderr!r}"
     results = self_test()
     lines = [f"{'OK ' if err is None else 'LỖI'} {name}" + ("" if err is None else f": {err}") for name, err in results]
     ok = all(err is None for _, err in results)
     lines.append("KẾT QUẢ: " + ("ĐẠT" if ok else "KHÔNG ĐẠT"))
     for line in lines:
         (log.info if ok else log.error)("self-test %s", line)
-    log.info("self-test luồng ra: trước %s; sau %s", streams_before, f"stdout={sys.stdout!r} stderr={sys.stderr!r}")
     if report:
         Path(report).write_text("\n".join(lines) + "\n", encoding="utf-8")
-    log.info("self-test: đã ghi file kết quả")
     if sys.stdout is not None:   # bản --windowed không có console
         print("\n".join(lines))
     log.info("self-test xong, thoát với mã %d", 0 if ok else 1)
@@ -249,6 +259,7 @@ def main(argv=None):
     parser.add_argument("--browser", action="store_true", help="mở bằng trình duyệt thay cho cửa sổ riêng")
     parser.add_argument("--self-test", nargs="?", const="", default=None, metavar="FILE",
                         help="kiểm tra bản đóng gói rồi thoát (mã 0 = đạt); ghi kết quả ra FILE nếu có")
+    ensure_std_streams()          # trước argparse/logging/pywebview: các phần này có thể ghi ra stdout/stderr
     args = parser.parse_args(argv)
     setup_logging()
     if args.self_test is not None:
