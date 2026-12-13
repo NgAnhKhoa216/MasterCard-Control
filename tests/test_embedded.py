@@ -27,10 +27,10 @@ def bindir():
 
 
 def new_root():
-    """Thư mục dữ liệu riêng cho mỗi test, trong sandbox (mkdir thường: xem pg_cluster.cluster_root)."""
-    root = pg_cluster.SANDBOX / f"embedded-{uuid.uuid4().hex[:8]}"
-    root.mkdir(parents=True)
-    return root
+    """Thư mục dữ liệu riêng cho mỗi test. Không đặt trong SANDBOX: SANDBOX tạo bằng mkdtemp, trên Windows +
+    Python 3.13 mang ACL chỉ-chủ-sở-hữu mà initdb/postgres (token bị hạ quyền khi chạy bằng tài khoản quản trị)
+    không đọc được. pg_cluster.cluster_root() tạo thư mục thường trên Windows."""
+    return pg_cluster.cluster_root()
 
 
 class Base(unittest.TestCase):

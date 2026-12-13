@@ -429,4 +429,8 @@ là dịch vụ cài riêng, app không bao giờ bật/tắt" (ràng buộc đ�
 - Bản đóng gói thử trên Linux (`pgsql/bin` trỏ tới PostgreSQL 18 của máy): self-test 6/6 ĐẠT; bỏ `pgsql` → KHÔNG ĐẠT.
 - Lỗi do chính Claude Code gây ra khi thử đột biến: một PostgreSQL tạm còn chạy sau test hỏng (đã tắt bằng PID).
   Sửa: test luôn `pg_ctl stop -m immediate` thư mục của nó trước khi xóa; thử lại đột biến không còn sót.
+- CI run 49139818806 (commit `c760aee`): 12 test PostgreSQL tích hợp lỗi trên Windows: `initdb ... could not open file
+  ...pw-*.tmp: Permission denied`. Thư mục dữ liệu của test nằm trong SANDBOX (mkdtemp → ACL chỉ-chủ-sở-hữu trên
+  Python 3.13, cùng nguyên nhân CI run 1). Lỗi của test, không phải của phần mềm (`%LOCALAPPDATA%` có quyền thường;
+  self-test tạo thư mục thường). Sửa: test dùng `pg_cluster.cluster_root()`.
 
