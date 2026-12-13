@@ -439,4 +439,12 @@ là dịch vụ cài riêng, app không bao giờ bật/tắt" (ràng buộc đ�
   phần mềm** (máy người dùng có thể có biến này). Sửa: `_ensure_database` đưa thẳng mật khẩu superuser;
   `embedded_pg.use_env` bỏ `PGPASSWORD` khỏi tiến trình (trả lại sau với CLI). Test mới tái hiện (lỗi trước khi sửa);
   thử đột biến: bỏ dòng xóa `PGPASSWORD` → test hỏng. Linux: 219 OK.
+- CI run 49141734975 (commit `9368e62`): **đạt toàn bộ**. 219 test Windows OK (17 bỏ qua đúng dự kiến); self-test 6/6
+  ĐẠT kể cả PostgreSQL tích hợp (PATH không có PostgreSQL của máy build); không còn tiến trình sót. Zip 56 MB; đã tải
+  về kiểm SHA256 và nội dung (exe, pgsql/bin initdb/pg_ctl/postgres/pg_dump/pg_restore, VC++ runtime, lib/plpgsql.dll,
+  share/postgres.bki, COPYRIGHT).
+- **Phát hành v1.0.0** (tag trên commit `9368e62`, run 49142743795: build + release đều đạt):
+  https://github.com/NgAnhKhoa216/MasterCard-Control/releases/tag/v1.0.0 — không phải nháp. Đã tải lại từ Releases,
+  SHA256 khớp `SHA256SUMS.txt`.
+- Chưa kiểm (cần Windows 11 có màn hình): `docs/KIEM_THU_WINDOWS.md`. Phần PostgreSQL tích hợp chưa qua Codex review.
 
