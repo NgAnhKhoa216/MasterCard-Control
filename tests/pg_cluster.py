@@ -174,7 +174,8 @@ class TempCluster:
         return self
 
     def _pg_ctl(self, action):
-        opts = f"-p {self.port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"
+        # Giá trị rỗng KHÔNG dùng nháy: trên Windows pg_ctl chạy qua cmd, cmd giữ nguyên '' -> thư mục tên "''"
+        opts = f"-p {self.port} -c listen_addresses=127.0.0.1 -c unix_socket_directories="
         self._run("pg_ctl", "-D", str(self.data), "-l", str(self.log), "-o", opts, "-w", action)
 
     def restart(self):
