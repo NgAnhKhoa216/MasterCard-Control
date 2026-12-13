@@ -48,6 +48,7 @@ jobs:
           "QLCT_REQUIRE_PG=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Test (PostgreSQL thật, cluster tạm)
+        timeout-minutes: 20
         env:
           PYTHONIOENCODING: utf-8
         run: python -m unittest discover -s tests -v

@@ -110,6 +110,7 @@ def cluster_root():
 
 
 REAL_PG_PORT = 5432
+TOOL_TIMEOUT = 180   # giây cho mỗi lệnh initdb/pg_ctl: treo thì báo lỗi, không chờ mãi
 
 
 def free_port():
@@ -135,12 +136,20 @@ class TempCluster:
         self.log = self.root / "server.log"
         self.port = free_port()
 
-    def _run(self, *args):
-        res = subprocess.run([str(self.bindir / (args[0] + EXE)), *args[1:]],
-                             capture_output=True, text=True)
+    def _run(self, *args, timeout=TOOL_TIMEOUT):
+        """Chạy initdb/pg_ctl; output ghi ra FILE tạm, không dùng pipe.
+
+        Trên Windows, tiến trình postgres do `pg_ctl start` bật lên kế thừa handle stdout/stderr: nếu đó là
+        pipe (capture_output=True) thì pipe không bao giờ đóng và Python chờ mãi (CI từng treo 40 phút).
+        """
+        with tempfile.TemporaryFile() as out:
+            res = subprocess.run([str(self.bindir / (args[0] + EXE)), *args[1:]],
+                                 stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, timeout=timeout)
+            out.seek(0)
+            res.stdout = out.read().decode(errors="replace")
         if res.returncode != 0:
             log = self.log.read_text(errors="replace") if self.log.exists() else ""
-            raise RuntimeError(f"{args[0]} lỗi:\n{res.stdout}\n{res.stderr}\n{log}")
+            raise RuntimeError(f"{args[0]} lỗi:\n{res.stdout}\n{log}")
         return res
 
     def major_version(self):
@@ -188,9 +197,10 @@ class TempCluster:
     def is_running(self):
         """pg_ctl status: mã 0 = đang chạy, 3 = đã tắt; mã khác là lỗi thật."""
         res = subprocess.run([str(self.bindir / f"pg_ctl{EXE}"), "-D", str(self.data), "status"],
-                             capture_output=True, text=True)
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             timeout=TOOL_TIMEOUT)
         if res.returncode not in (0, 3):
-            raise RuntimeError(f"pg_ctl status lỗi:\n{res.stdout}\n{res.stderr}")
+            raise RuntimeError(f"pg_ctl status lỗi (mã {res.returncode})")
         return res.returncode == 0
 
     def resume(self):
@@ -200,7 +210,8 @@ class TempCluster:
     def stop(self):
         if self.data.exists():
             subprocess.run([str(self.bindir / f"pg_ctl{EXE}"), "-D", str(self.data), "-m", "fast", "-w", "stop"],
-                           capture_output=True)
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=TOOL_TIMEOUT)
         remove_tree(self.root)
 
     def admin(self, sql, dbname="postgres"):
