@@ -399,6 +399,16 @@ class SelfTestTests(unittest.TestCase):
         self.assertIsNotNone(results["Migration (Alembic)"])
 
     def test_main_self_test_never_starts_server_or_window(self):
+        # main() gọi setup_logging thật: đóng file nhật ký sau test (Windows không xóa được file đang mở)
+        root = logging.getLogger()
+        before = list(root.handlers)
+
+        def close_new_handlers():
+            for h in [h for h in root.handlers if h not in before]:
+                root.removeHandler(h)
+                h.close()
+
+        self.addCleanup(close_new_handlers)
         with mock.patch.object(launcher, "Server", side_effect=AssertionError("không được mở máy chủ")), \
                 mock.patch.object(launcher, "open_window", side_effect=AssertionError("không được mở cửa sổ")), \
                 mock.patch.object(launcher, "create_app", side_effect=AssertionError("không được tạo app")):
