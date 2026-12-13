@@ -3,7 +3,7 @@
 - Cập nhật: 2026-12-12
 - Main Developer: Claude Code · Reviewer: Antigravity
 - Hướng đã chốt: **giữ Python** (Flask + SQLAlchemy 2 + psycopg 3 + PostgreSQL local + pywebview, đóng gói `.exe`). Không chuyển sang Rust.
-- Trạng thái: Phase 0–9 xong phần làm được trên Linux (mục 7–16). Phase 5, 6 được Codex duyệt (APPROVED_WITH_COMMENTS); Phase 7 người dùng duyệt; Phase 8 Codex không thấy lỗi, đã sửa 3 góp ý (mục 15.1). Phase 9: Codex NEEDS_CHANGES → đã sửa (mục 16.1), **chờ Codex review lại** và lần chạy GitHub Actions đầu tiên (cần người dùng commit + push).
+- Trạng thái: Phase 0–9 xong phần làm được trên Linux (mục 7–16). Phase 5, 6 được Codex duyệt (APPROVED_WITH_COMMENTS); Phase 7 người dùng duyệt; Phase 8 Codex không thấy lỗi, đã sửa 3 góp ý (mục 15.1). Phase 9: Codex review lại không còn lỗi; GitHub Actions trên Windows **đạt** từ run 49132583968 (mục 16.2). **Còn lại: người dùng kiểm thử trên Windows 11 (`docs/KIEM_THU_WINDOWS.md`).**
 
 ## 1. Quyết định của người dùng (2026-12-12)
 
@@ -397,4 +397,6 @@ Chi tiết: `docs/reviews/PHASE9_REVIEW.md` mục 4.
   - Ảnh hưởng cả phần mềm thật: mọi chỗ ghi tiếng Việt ra stdout/stderr (ví dụ `logging` in lỗi xoay vòng `app.log` khi mở 2 lần) sẽ gây lỗi.
   - Sửa: `launcher.ensure_std_streams()` chạy đầu `main()`: luồng `None` → `nul` mã hóa UTF-8, pywebview giữ nguyên. +3 test (tái hiện lỗi với luồng cp1252; luồng UTF-8 được giữ qua đoạn code của pywebview; luồng có sẵn không bị đổi).
   - Lỗi do chính Claude Code gây ra trong lúc chẩn đoán (commit `69c552d`): đồng hồ `faulthandler` không bị hủy sau self-test, sẽ dừng bộ test Windows (~4 phút) ở giây 60. Phát hiện trước khi chạy trên Windows, đã hủy run đó; sửa + test (thử đột biến: bỏ hủy → tiến trình test bị dừng).
+- Lần chạy 8 (run 49132583968, commit `93f8d73`): **đạt toàn bộ**. 200 test trên Windows OK (17 bỏ qua đúng dự kiến), build, `--self-test` của `.exe` ĐẠT 5/5, gom file + `SHA256SUMS.txt`, artifact `QuanLyChuyenTien-windows` (hết hạn 2027-03-13). Đã tải artifact về kiểm: SHA256 cả 5 file khớp; `QuanLyChuyenTien.exe` là PE32+ GUI x86-64 (~24 MB); `setup_database.ps1` CRLF + BOM UTF-8 (đúng cho Windows PowerShell 5).
+- Chưa kiểm (cần máy Windows 11 có màn hình): mở cửa sổ WebView2 thật, hộp thoại lưu file khi Xuất Excel, dịch vụ PostgreSQL thật, `setup_database.ps1` — theo `docs/KIEM_THU_WINDOWS.md`.
 
