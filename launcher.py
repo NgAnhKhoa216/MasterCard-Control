@@ -31,6 +31,7 @@ from app.web import create_app
 HOST = "127.0.0.1"
 START_PORT = int(os.environ.get("PORT", "8000"))
 TITLE = "Quản lý chuyển khoản & điếm tiền"
+SELF_TEST_WATCHDOG = 60  # giây: --self-test còn chạy sau khoảng này thì ghi ngăn xếp rồi thoát (chẩn đoán treo)
 BUSY_LOG_EVERY = 60  # giây: khi tắt mà còn thao tác dài, cứ mỗi khoảng này ghi nhật ký "đang chờ"
 
 log = logging.getLogger("qlct")
@@ -221,7 +222,7 @@ def run_self_test(report=None):
         # Chẩn đoán treo: còn chạy sau 60 giây thì ghi ngăn xếp mọi luồng ra <report>.stack.txt rồi thoát
         import faulthandler
         stack_file = open(f"{report}.stack.txt", "w", encoding="utf-8")
-        faulthandler.dump_traceback_later(60, exit=True, file=stack_file)
+        faulthandler.dump_traceback_later(SELF_TEST_WATCHDOG, exit=True, file=stack_file)
     streams_before = f"stdout={sys.stdout!r} stderr={sys.stderr!r}"
     results = self_test()
     lines = [f"{'OK ' if err is None else 'LỖI'} {name}" + ("" if err is None else f": {err}") for name, err in results]
@@ -236,6 +237,10 @@ def run_self_test(report=None):
     if sys.stdout is not None:   # bản --windowed không có console
         print("\n".join(lines))
     log.info("self-test xong, thoát với mã %d", 0 if ok else 1)
+    if stack_file is not None:
+        import faulthandler
+        faulthandler.cancel_dump_traceback_later()   # không để đồng hồ chạy tiếp (ví dụ trong bộ test)
+        stack_file.close()
     return 0 if ok else 1
 
 

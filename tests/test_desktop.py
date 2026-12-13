@@ -398,6 +398,14 @@ class SelfTestTests(unittest.TestCase):
             results = dict(launcher.self_test())
         self.assertIsNotNone(results["Migration (Alembic)"])
 
+    def test_watchdog_is_cancelled_after_self_test(self):
+        # Nếu đồng hồ chẩn đoán không bị hủy, sau 1 giây faulthandler THOÁT cả tiến trình test
+        import time
+        with mock.patch.object(launcher, "SELF_TEST_WATCHDOG", 1):
+            self.assertEqual(launcher.run_self_test(str(self.report)), 0)
+        time.sleep(2)
+        self.assertEqual(Path(f"{self.report}.stack.txt").read_text(encoding="utf-8"), "")
+
     def test_main_self_test_never_starts_server_or_window(self):
         # main() gọi setup_logging thật: đóng file nhật ký sau test (Windows không xóa được file đang mở)
         root = logging.getLogger()
