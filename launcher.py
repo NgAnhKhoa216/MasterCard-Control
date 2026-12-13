@@ -226,6 +226,7 @@ def run_self_test(report=None):
         Path(report).write_text("\n".join(lines) + "\n", encoding="utf-8")
     if sys.stdout is not None:   # bản --windowed không có console
         print("\n".join(lines))
+    log.info("self-test xong, thoát với mã %d", 0 if ok else 1)
     return 0 if ok else 1
 
 
@@ -253,4 +254,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    log.info("Tiến trình kết thúc (mã %s)", code or 0)
+    sys.exit(code)

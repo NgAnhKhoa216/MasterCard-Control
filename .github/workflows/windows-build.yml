@@ -58,9 +58,23 @@ jobs:
 
       - name: Tự kiểm tra file .exe
         shell: pwsh
+        timeout-minutes: 5
         run: |
-          $p = Start-Process -FilePath dist\QuanLyChuyenTien.exe -ArgumentList '--self-test', 'dist\self_test.txt' -Wait -PassThru
-          Get-Content -Encoding utf8 dist\self_test.txt
+          $p = Start-Process -FilePath dist\QuanLyChuyenTien.exe -ArgumentList '--self-test', 'dist\self_test.txt' -PassThru
+          $done = $p.WaitForExit(180000)
+          "--- self_test.txt"
+          if (Test-Path dist\self_test.txt) { Get-Content -Encoding utf8 dist\self_test.txt } else { "(chưa có file kết quả)" }
+          "--- app.log"
+          $log = Join-Path $env:APPDATA 'QuanLyChuyenTien\logs\app.log'
+          if (Test-Path $log) { Get-Content -Encoding utf8 -Tail 40 $log } else { "(không có $log)" }
+          if (-not $done) {
+            "--- Tiến trình còn chạy sau 180 giây:"
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'QuanLy*' -or $_.ParentProcessId -eq $p.Id } |
+              Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Process QuanLyChuyenTien -ErrorAction SilentlyContinue | Stop-Process -Force
+            throw "Tự kiểm tra không kết thúc sau 180 giây"
+          }
           if ($p.ExitCode -ne 0) { throw "Tự kiểm tra không đạt (mã $($p.ExitCode))" }
 
       - name: Gom file phát hành + SHA256SUMS.txt
