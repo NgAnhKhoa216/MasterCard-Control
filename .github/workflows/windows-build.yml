@@ -64,6 +64,8 @@ jobs:
           $done = $p.WaitForExit(180000)
           "--- self_test.txt"
           if (Test-Path dist\self_test.txt) { Get-Content -Encoding utf8 dist\self_test.txt } else { "(chưa có file kết quả)" }
+          "--- ngăn xếp (nếu treo quá 60 giây)"
+          if (Test-Path dist\self_test.txt.stack.txt) { Get-Content dist\self_test.txt.stack.txt }
           "--- app.log"
           $log = Join-Path $env:APPDATA 'QuanLyChuyenTien\logs\app.log'
           if (Test-Path $log) { Get-Content -Encoding utf8 -Tail 40 $log } else { "(không có $log)" }

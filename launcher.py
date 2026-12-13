@@ -216,14 +216,23 @@ def self_test():
 
 
 def run_self_test(report=None):
+    stack_file = None
+    if report:
+        # Chẩn đoán treo: còn chạy sau 60 giây thì ghi ngăn xếp mọi luồng ra <report>.stack.txt rồi thoát
+        import faulthandler
+        stack_file = open(f"{report}.stack.txt", "w", encoding="utf-8")
+        faulthandler.dump_traceback_later(60, exit=True, file=stack_file)
+    streams_before = f"stdout={sys.stdout!r} stderr={sys.stderr!r}"
     results = self_test()
     lines = [f"{'OK ' if err is None else 'LỖI'} {name}" + ("" if err is None else f": {err}") for name, err in results]
     ok = all(err is None for _, err in results)
     lines.append("KẾT QUẢ: " + ("ĐẠT" if ok else "KHÔNG ĐẠT"))
     for line in lines:
         (log.info if ok else log.error)("self-test %s", line)
+    log.info("self-test luồng ra: trước %s; sau %s", streams_before, f"stdout={sys.stdout!r} stderr={sys.stderr!r}")
     if report:
         Path(report).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log.info("self-test: đã ghi file kết quả")
     if sys.stdout is not None:   # bản --windowed không có console
         print("\n".join(lines))
     log.info("self-test xong, thoát với mã %d", 0 if ok else 1)
