@@ -1,0 +1,105 @@
+# Build QuanLyChuyenTien.exe trên Windows (PyInstaller phải build trên Windows).
+#
+# - Mỗi lần push một nhánh, hoặc chạy tay (tab Actions -> "Windows build" -> Run workflow; nút này chỉ có khi
+#   workflow đã nằm trên nhánh mặc định): test + build. Tải file .exe ở mục Artifacts của lần chạy.
+# - Đẩy tag v* (ví dụ v1.0.0): build như trên rồi tạo bản phát hành NHÁP (draft) trên GitHub Releases,
+#   đính kèm .exe, script tạo database, hướng dẫn và SHA256SUMS.txt. Bản nháp chỉ người có quyền repo thấy;
+#   người dùng tự kiểm tra rồi bấm Publish.
+#
+# Trước khi build: chạy toàn bộ test trên Windows với PostgreSQL 17 có sẵn trong image windows-2025
+# (chỉ dùng initdb/pg_ctl để tạo cluster tạm; dịch vụ PostgreSQL của máy build không được bật).
+# Sau khi build: chạy `QuanLyChuyenTien.exe --self-test` để chắc file .exe có đủ thư viện và tài nguyên.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]   # mỗi lần push nhánh: test + build, tải .exe ở mục Artifacts (không phát hành)
+    tags: ["v*"]       # tag v*: thêm bước tạo bản phát hành nháp
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Ghim image: windows-2025 có PostgreSQL 17 (biến PGBIN). Đổi image thì kiểm tra lại bước "PostgreSQL cho test".
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cài thư viện
+        run: python -m pip install -r requirements.txt "pyinstaller>=6.10,<7"
+
+      - name: PostgreSQL cho test
+        shell: pwsh
+        run: |
+          $bin = $env:PGBIN
+          foreach ($tool in "initdb.exe", "pg_ctl.exe", "pg_dump.exe", "pg_restore.exe") {
+            if (-not $bin -or -not (Test-Path "$bin\$tool")) { throw "Không thấy $tool của PostgreSQL trong image (PGBIN='$bin')" }
+          }
+          & "$bin\initdb.exe" --version
+          "QLCT_PG_BINDIR=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # Thiếu PostgreSQL thì test phải LỖI (không được skip rồi vẫn build và phát hành)
+          "QLCT_REQUIRE_PG=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Test (PostgreSQL thật, cluster tạm)
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python -m unittest discover -s tests -v
+
+      - name: Build .exe
+        run: python -m PyInstaller --noconfirm --clean QuanLyChuyenTien.spec
+
+      - name: Tự kiểm tra file .exe
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\QuanLyChuyenTien.exe -ArgumentList '--self-test', 'dist\self_test.txt' -Wait -PassThru
+          Get-Content -Encoding utf8 dist\self_test.txt
+          if ($p.ExitCode -ne 0) { throw "Tự kiểm tra không đạt (mã $($p.ExitCode))" }
+
+      - name: Gom file phát hành + SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist\QuanLyChuyenTien.exe, scripts\setup_database.ps1, docs\HUONG_DAN_CAI_DAT.md, `
+                    docs\SAO_LUU_KHOI_PHUC.md, docs\KIEM_THU_WINDOWS.md -Destination release
+          $lines = Get-ChildItem release -File | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $lines | Out-File -FilePath release\SHA256SUMS.txt -Encoding ascii
+          Get-Content release\SHA256SUMS.txt
+          Copy-Item dist\self_test.txt release\self_test.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuanLyChuyenTien-windows
+          path: release/
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: QuanLyChuyenTien-windows
+          path: release
+
+      - name: Tạo bản phát hành nháp
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd release
+          gh release create "$TAG" QuanLyChuyenTien.exe setup_database.ps1 SHA256SUMS.txt \
+            HUONG_DAN_CAI_DAT.md SAO_LUU_KHOI_PHUC.md KIEM_THU_WINDOWS.md \
+            --repo "$GITHUB_REPOSITORY" --draft --title "$TAG" \
+            --notes "Bản build tự động từ tag $TAG. Cài đặt: xem HUONG_DAN_CAI_DAT.md. Kiểm tra SHA256SUMS.txt trước khi chạy."

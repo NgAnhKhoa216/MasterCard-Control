@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản lý chuyển khoản &amp; điếm tiền</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Quản lý chuyển khoản &amp; điếm tiền</h1>
+  <nav id="tabs">
+    <button data-tab="dashboard" class="active">Tổng quan</button>
+    <button data-tab="cash">Điếm tiền</button>
+    <button data-tab="transfers">Chuyển khoản</button>
+    <button data-tab="mastercard">MasterCard</button>
+    <button data-tab="report">Báo cáo</button>
+    <button data-tab="staff">Nhân viên</button>
+    <button data-tab="data">Excel</button>
+    <button data-tab="backup">Sao lưu</button>
+  </nav>
+</header>
+
+<!-- ===== DATABASE CHƯA SẴN SÀNG: hướng dẫn ===== -->
+<section id="setup" class="setup" hidden>
+  <div class="card setup-card">
+    <h2>Chưa dùng được dữ liệu</h2>
+    <p id="setup-message" class="setup-message"></p>
+    <details id="setup-detail-box" hidden><summary>Chi tiết lỗi (gửi cho người hỗ trợ)</summary>
+      <pre id="setup-detail"></pre></details>
+    <div id="setup-upgrade" hidden>
+      <div class="banner warn">Phần mềm sẽ <b>sao lưu toàn bộ dữ liệu trước</b>, rồi mới nâng cấp cấu trúc database.
+        Nếu nâng cấp lỗi, dữ liệu giữ nguyên.</div>
+    </div>
+    <div class="actions-row">
+      <button id="setup-retry" class="primary">Thử lại</button>
+      <button id="setup-upgrade-btn" hidden>Sao lưu và nâng cấp</button>
+    </div>
+    <p id="setup-status" class="status" style="margin-top:12px"></p>
+    <p class="hint">Phần mềm không tự bật hay tắt PostgreSQL. Sửa xong theo hướng dẫn trên thì bấm "Thử lại".</p>
+  </div>
+</section>
+
+<main>
+  <!-- ===== TỔNG QUAN ===== -->
+  <section id="tab-dashboard" class="tab active">
+    <div class="toolbar">
+      <label class="inline">Ngày <input type="date" id="db-date"></label>
+      <span class="muted" id="db-range"></span>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2 id="db-today-title">Hôm nay</h2>
+        <table class="kv" id="db-today" style="width:100%"></table>
+      </div>
+      <div class="card">
+        <h2>Từ đầu tháng</h2>
+        <table class="kv" id="db-month" style="width:100%"></table>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Cần xem lại (trong tháng)</h2>
+        <div id="db-alerts"></div>
+      </div>
+      <div class="card">
+        <h2>Chuyển khoản nhiều nhất trong tháng (nhân viên)</h2>
+        <table class="tbl" id="db-staff">
+          <thead><tr><th>Mã NV</th><th>Tên</th><th class="num">Số GD</th><th class="num">Tổng tiền</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ĐIẾM TIỀN ===== -->
+  <section id="tab-cash" class="tab">
+    <div class="toolbar">
+      <label class="inline">Ngày <input type="date" id="cash-date"></label>
+      <button id="cash-save" class="primary">Lưu ngày này</button>
+      <span id="cash-status" class="status"></span>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Đếm tiền mặt</h2>
+        <div class="table-wrap">
+          <table class="tbl count-table" id="cash-table">
+            <thead><tr><th>Mệnh giá</th><th>Số tờ</th><th class="num">Thành tiền</th></tr></thead>
+            <tbody></tbody>
+            <tfoot><tr><th colspan="2">Tổng đã đếm</th><td class="num" id="cash-total">0</td></tr></tfoot>
+          </table>
+        </div>
+        <label class="field" style="margin-top:12px">Doanh thu trong ngày (VND)
+          <input type="text" inputmode="numeric" id="cash-revenue" class="money">
+        </label>
+        <label class="field">Ghi chú <input type="text" id="cash-note"></label>
+      </div>
+      <div class="card">
+        <h2>Đối chiếu tiền mặt</h2>
+        <div class="table-wrap">
+          <table class="tbl kv" id="cash-summary"></table>
+        </div>
+        <p class="hint">Tiền mặt phải nộp = Doanh thu − MasterCard − Chuyển khoản (thường, sau 24h, cọc, VAT).
+          Dư (+) hoặc thiếu (−) = Tổng đã đếm − Tiền mặt phải nộp.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar" style="margin-bottom:8px">
+        <h2 style="margin:0">Ứng tiền quầy (trong tháng)</h2>
+        <span id="adv-total" class="status"></span>
+      </div>
+      <form id="adv-form" class="toolbar">
+        <input type="date" id="adv-ngay" required>
+        <input type="text" id="adv-noi" placeholder="Nội dung" required>
+        <input type="number" id="adv-sl" placeholder="Số lượng" min="0" style="width:100px">
+        <input type="text" inputmode="numeric" id="adv-tien" class="money" placeholder="Số tiền" required style="width:140px">
+        <input type="text" id="adv-nguoi" placeholder="Người">
+        <button type="submit" class="primary">Thêm</button>
+        <span id="adv-status" class="status"></span>
+      </form>
+      <div class="table-wrap">
+        <table class="tbl" id="adv-table">
+          <thead><tr><th>Ngày</th><th>Nội dung</th><th class="num">SL</th><th class="num">Số tiền</th><th>Người</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== CHUYỂN KHOẢN ===== -->
+  <section id="tab-transfers" class="tab">
+    <div class="toolbar">
+      <label class="inline">Từ <input type="date" id="tr-from"></label>
+      <label class="inline">Đến <input type="date" id="tr-to"></label>
+      <label class="inline">Mã NV <input type="text" id="tr-nv" list="staff-list" placeholder="Tất cả"></label>
+      <button id="tr-filter">Xem</button>
+      <span id="tr-total" class="status"></span>
+    </div>
+    <div class="grid-main">
+      <div class="card">
+        <div class="table-wrap">
+          <table class="tbl" id="tr-table">
+            <thead>
+              <tr><th>Ngày</th><th class="num">Số tiền</th><th>Bill số</th><th>Nội dung</th>
+                  <th class="center">Đã CK</th><th>Nhân viên</th><th>Ghi chú</th><th></th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <form class="card" id="tr-form">
+        <h2 id="tr-form-title">Thêm giao dịch</h2>
+        <input type="hidden" id="tr-id">
+        <div class="form-grid">
+          <label class="field">Ngày <input type="date" id="tr-ngay" required></label>
+          <label class="field">Số tiền <input type="text" inputmode="numeric" id="tr-so-tien" class="money" required></label>
+          <label class="field">Bill số <input type="number" id="tr-bill-so" min="0"></label>
+          <label class="field">Đã chuyển <input type="checkbox" id="tr-da-chuyen"></label>
+          <label class="field wide">Nội dung <input type="text" id="tr-noi-dung" placeholder="Để trống: tự tạo theo bill số"></label>
+          <label class="field wide">Mã nhân viên / đối tượng
+            <input type="text" id="tr-nhan-vien" list="staff-list" placeholder="VD: Hanntn3041, CaKhuya TS-CN10">
+          </label>
+          <label class="field wide">Ghi chú <input type="text" id="tr-ghi-chu"></label>
+        </div>
+        <div class="actions-row">
+          <button type="submit" class="primary">Lưu</button>
+          <button type="button" id="tr-reset">Làm mới</button>
+        </div>
+        <p id="tr-status" class="status"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ===== MASTERCARD ===== -->
+  <section id="tab-mastercard" class="tab">
+    <div class="toolbar">
+      <label class="inline">Từ <input type="date" id="mc-from"></label>
+      <label class="inline">Đến <input type="date" id="mc-to"></label>
+      <button id="mc-filter">Xem</button>
+      <span id="mc-total" class="status"></span>
+    </div>
+    <div class="grid-main">
+      <div class="card">
+        <div class="table-wrap">
+          <table class="tbl" id="mc-table">
+            <thead><tr><th>Ngày</th><th class="num">Tổng</th><th class="num">Máy A</th>
+                <th class="num">Máy G</th><th class="num">Phí PV</th><th>Ghi chú</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <form class="card" id="mc-form">
+        <h2>Nhập / sửa MasterCard theo ngày</h2>
+        <div class="form-grid">
+          <label class="field wide">Ngày <input type="date" id="mc-ngay" required></label>
+          <label class="field">Tổng MasterCard <input type="text" inputmode="numeric" id="mc-tong" class="money"></label>
+          <label class="field">Phí phục vụ <input type="text" inputmode="numeric" id="mc-phi" class="money"></label>
+          <label class="field">Máy A <input type="text" inputmode="numeric" id="mc-may-a" class="money"></label>
+          <label class="field">Máy G <input type="text" inputmode="numeric" id="mc-may-g" class="money"></label>
+          <label class="field wide">Ghi chú <input type="text" id="mc-ghi-chu"></label>
+        </div>
+        <p class="hint">Nếu bỏ trống "Tổng", phần mềm lấy Máy A + Máy G.</p>
+        <div class="actions-row">
+          <button type="submit" class="primary">Lưu</button>
+          <button type="button" id="mc-delete" class="link danger">Xóa ngày này</button>
+        </div>
+        <p id="mc-status" class="status"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ===== BÁO CÁO ===== -->
+  <section id="tab-report" class="tab">
+    <div class="toolbar">
+      <label class="inline">Từ <input type="date" id="rp-from"></label>
+      <label class="inline">Đến <input type="date" id="rp-to"></label>
+      <button id="rp-view">Xem báo cáo</button>
+      <button id="rp-export" class="primary">Xuất Excel</button>
+    </div>
+    <div class="card">
+      <h2>Tổng hợp theo ngày</h2>
+      <div class="table-wrap">
+        <table class="tbl" id="rp-days">
+          <thead><tr>
+            <th>Ngày</th><th class="num">Doanh thu</th><th class="num">MasterCard</th>
+            <th class="num">CK thường</th><th class="num">CK sau 24h</th><th class="num">Khách cọc</th>
+            <th class="num">CK VAT</th><th class="num">Tiền mặt nộp</th><th class="num">Tổng đếm</th>
+            <th class="num">Dư/Thiếu</th><th class="num">Phí PV</th>
+          </tr></thead>
+          <tbody></tbody>
+          <tfoot></tfoot>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Chuyển khoản theo nhân viên</h2>
+      <div class="table-wrap">
+        <table class="tbl" id="rp-staff">
+          <thead><tr><th>Mã NV</th><th>Tên</th><th>Loại</th><th class="num">Số GD</th><th class="num">Tổng tiền</th></tr></thead>
+          <tbody></tbody>
+          <tfoot></tfoot>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== NHÂN VIÊN ===== -->
+  <section id="tab-staff" class="tab">
+    <div class="grid-main">
+      <div class="card">
+        <div class="table-wrap">
+          <table class="tbl" id="st-table">
+            <thead><tr><th>Mã</th><th>Tên</th><th>Loại</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <form class="card" id="st-form">
+        <h2>Thêm / sửa nhân viên</h2>
+        <label class="field">Mã (đúng như trong giao dịch) <input type="text" id="st-ma" required></label>
+        <label class="field">Họ tên <input type="text" id="st-ten"></label>
+        <label class="field">Loại
+          <select id="st-loai"></select>
+        </label>
+        <div class="actions-row">
+          <button type="submit" class="primary">Lưu</button>
+          <span id="st-status" class="status"></span>
+        </div>
+        <p class="hint">Loại "Nhân viên" tính vào chuyển khoản thường. Các loại còn lại được tính vào
+          dòng riêng khi đối chiếu tiền mặt.</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ===== EXCEL ===== -->
+  <section id="tab-data" class="tab">
+    <div class="card" style="max-width:720px">
+      <h2>Nhập dữ liệu từ file Excel gốc</h2>
+      <p class="muted">Chọn file <b>DBT CHUYỂN KHOẢN … 2026.xlsx</b>. Phần mềm đọc các sheet
+        <b>DBT-2026</b>, <b>MasterCard</b>, <b>Điếm Tiền</b>, <b>NV CK</b>, <b>data</b>.</p>
+      <div class="banner warn">Dữ liệu chuyển khoản, MasterCard, doanh thu, điếm tiền và ứng tiền hiện có
+        sẽ bị THAY THẾ bằng nội dung file. Nhân viên đã khai báo được giữ nguyên.</div>
+      <form id="import-form" class="actions-row">
+        <input type="file" id="import-file" accept=".xlsx" required>
+        <button type="submit" class="primary">Nhập dữ liệu</button>
+      </form>
+      <p id="import-status" class="status" style="margin-top:12px"></p>
+      <p class="hint">Phần mềm tự sao lưu dữ liệu hiện tại trước khi nhập (xem tab <b>Sao lưu</b>).</p>
+    </div>
+  </section>
+
+  <!-- ===== SAO LƯU / KHÔI PHỤC ===== -->
+  <section id="tab-backup" class="tab">
+    <div class="toolbar">
+      <button id="bk-create" class="primary">Sao lưu ngay</button>
+      <button id="bk-refresh">Làm mới</button>
+      <span id="bk-status" class="status"></span>
+    </div>
+    <div class="card">
+      <p class="muted">Thư mục sao lưu: <code id="bk-dir"></code>. Mỗi bản gồm 2 file cùng tên
+        <code>.dump</code> và <code>.json</code>; muốn cất ra ổ khác thì chép <b>cả hai</b>.
+        Muốn khôi phục một bản đã cất, chép cả hai file vào thư mục này rồi bấm Làm mới.</p>
+      <div class="banner warn">Khôi phục sẽ THAY toàn bộ dữ liệu hiện tại bằng bản được chọn.
+        Phần mềm tự sao lưu dữ liệu hiện tại trước (bản "Trước khi khôi phục").</div>
+      <div class="table-wrap">
+        <table class="tbl" id="bk-table">
+          <thead><tr>
+            <th>Thời gian</th><th>Lý do</th><th class="num">Giao dịch CK</th><th class="num">Tổng CK</th>
+            <th class="num">Dung lượng</th><th>Tình trạng</th><th></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">Hướng dẫn chi tiết: tài liệu "Sao lưu và khôi phục" đi kèm phần mềm.</p>
+    </div>
+  </section>
+</main>
+
+<datalist id="staff-list"></datalist>
+<script src="/static/app.js"></script>
+</body>
+</html>

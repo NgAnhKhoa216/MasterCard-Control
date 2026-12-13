@@ -56,3 +56,13 @@ htmlcov/
 
 # Rust (Cargo.lock is intentionally committed)
 **/*.rs.bk
+
+# App data (real financial data, never commit)
+/data/
+*.db
+*.db-journal
+*.dump
+config.ini
+
+# Local agent code reviews
+/docs/reviews/
