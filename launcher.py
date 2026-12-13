@@ -4,10 +4,13 @@ Chạy trực tiếp:  python launcher.py            (cửa sổ riêng, dùng p
                  python launcher.py --browser  (mở bằng trình duyệt thay cho cửa sổ riêng)
 Đóng gói .exe:   build_exe.bat
 Tự kiểm tra:     QuanLyChuyenTien.exe --self-test [file_kết_quả]   (dùng sau khi build: file .exe có đủ
-                 thư viện và tài nguyên không; không kết nối database, không mở cửa sổ)
+                 thư viện và tài nguyên không; bản phát hành thì thử luôn PostgreSQL đi kèm trong một thư mục
+                 tạm; không đụng dữ liệu thật, không mở cửa sổ)
 
-- Phần mềm KHÔNG bao giờ bật, tắt hay khởi động lại PostgreSQL. Database chưa sẵn sàng thì giao diện
-  hiện trang hướng dẫn.
+- Mặc định dùng PostgreSQL TÍCH HỢP (app/embedded_pg.py): bật khi mở phần mềm, tắt khi đóng. Chỉ một cửa sổ
+  phần mềm được mở cùng lúc.
+- Nếu config.ini có mục [database] (PostgreSQL cài riêng): phần mềm KHÔNG bao giờ bật, tắt hay khởi động lại
+  dịch vụ PostgreSQL đó. Database chưa sẵn sàng thì giao diện hiện trang hướng dẫn.
 - Đóng cửa sổ: nếu đang nhập Excel / sao lưu / khôi phục / nâng cấp thì CHỜ thao tác đó chạy xong
   (không giới hạn thời gian: không bỏ dở pg_restore / migration giữa chừng), rồi mới tắt hẳn và đóng
   các kết nối database của chính phần mềm. Mỗi thao tác đều tự có giới hạn thời gian riêng.
@@ -25,13 +28,13 @@ from pathlib import Path
 
 from werkzeug.serving import ThreadedWSGIServer
 
-from app import config
+from app import config, embedded_pg
 from app.web import create_app
 
 HOST = "127.0.0.1"
 START_PORT = int(os.environ.get("PORT", "8000"))
 TITLE = "Quản lý chuyển khoản & điếm tiền"
-SELF_TEST_WATCHDOG = 60  # giây: --self-test còn chạy sau khoảng này thì ghi ngăn xếp rồi thoát (chẩn đoán treo)
+SELF_TEST_WATCHDOG = 150  # giây: --self-test còn chạy sau khoảng này thì ghi ngăn xếp rồi thoát (chẩn đoán treo)
 BUSY_LOG_EVERY = 60  # giây: khi tắt mà còn thao tác dài, cứ mỗi khoảng này ghi nhật ký "đang chờ"
 
 log = logging.getLogger("qlct")
@@ -159,6 +162,33 @@ def open_window(url):
     return True
 
 
+def show_message(message):
+    """Hộp thông báo (bản .exe không có console); ngoài Windows thì in ra màn hình."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, message, TITLE, 0x40)  # MB_ICONINFORMATION; chờ tới khi bấm OK
+    elif sys.stdout is not None:
+        print(message, flush=True)
+
+
+def start_embedded():
+    """Bật PostgreSQL tích hợp. Trả (server, lỗi): lỗi = (thông báo, chi tiết) để hiện trên trang hướng dẫn.
+    AlreadyRunning (phần mềm đang mở ở cửa sổ khác) được ném tiếp cho main()."""
+    server = embedded_pg.EmbeddedServer()
+    try:
+        server.start()
+    except embedded_pg.AlreadyRunning:
+        raise
+    except embedded_pg.EmbeddedError as exc:
+        log.error("Không bật được PostgreSQL tích hợp: %s", exc)
+        return None, ("Không bật được PostgreSQL tích hợp của phần mềm. Đóng phần mềm rồi mở lại; nếu vẫn lỗi, "
+                      "khởi động lại máy rồi thử lại, và gửi kèm các file nhật ký bên dưới khi báo lỗi.",
+                      f"{exc}\n\nNhật ký: {config.config_dir() / 'logs' / 'app.log'}, {server.log}")
+    embedded_pg.use_env(server)
+    log.info("PostgreSQL tích hợp: %s, cổng %s, dữ liệu %s", server.bindir, server.port, server.data)
+    return server, None
+
+
 def wait_in_browser(url, reason=""):
     """Chế độ trình duyệt: mở trình duyệt và giữ máy chủ chạy tới khi người dùng muốn tắt."""
     webbrowser.open(url)
@@ -166,8 +196,7 @@ def wait_in_browser(url, reason=""):
         f"Phần mềm đang chạy trong trình duyệt tại {url}\n\n"
         "Bấm OK để TẮT phần mềm (lưu xong mọi thao tác trước khi bấm).")
     if os.name == "nt":
-        import ctypes
-        ctypes.windll.user32.MessageBoxW(None, message, TITLE, 0x40)  # MB_ICONINFORMATION; chờ tới khi bấm OK
+        show_message(message)   # chờ tới khi bấm OK
         return
     print(message.replace("Bấm OK", "Bấm Ctrl+C"), flush=True)
     try:
@@ -176,10 +205,47 @@ def wait_in_browser(url, reason=""):
         pass
 
 
+def check_embedded(bindir):
+    """Thử trọn vòng đời PostgreSQL tích hợp với chương trình trong `bindir`, trong một thư mục TẠM (không đụng dữ
+    liệu thật): tạo dữ liệu, bật, tạo bảng, sao lưu bằng pg_dump đi kèm, tắt, rồi xóa thư mục tạm."""
+    import shutil
+    import tempfile
+    import uuid
+    from app import backup, database, db
+    # mkdir thường, không dùng mkdtemp: Python 3.13 trên Windows gắn ACL riêng mà postgres (chạy bằng token
+    # bị giới hạn khi người dùng là quản trị) không đọc được
+    root = Path(tempfile.gettempdir()) / f"qlct-selftest-{uuid.uuid4().hex[:12]}"
+    root.mkdir()
+    saved = {k: os.environ.get(k) for k in embedded_pg.ENV_KEYS}
+    pg = embedded_pg.EmbeddedServer(bindir=bindir, root=root / "data")
+    try:
+        pg.start()
+        embedded_pg.use_env(pg)
+        os.environ["QLCT_PG_BIN"] = str(bindir)    # thử đúng pg_dump đi kèm, kể cả khi config.ini chỉ định bản khác
+        engine = database.make_engine(pg.settings)
+        try:
+            ready = db.prepare(engine, pg.settings)
+            if not ready.ok:
+                raise RuntimeError(f"{ready.message} {ready.detail}")
+            backup.create_backup(engine, pg.settings, "self_test", root / "backups")
+        finally:
+            engine.dispose()
+        pg.stop()
+        if pg.running():
+            raise RuntimeError("PostgreSQL vẫn chạy sau khi tắt")
+    finally:
+        try:
+            pg.stop()
+        finally:
+            embedded_pg.restore_env(saved)
+            shutil.rmtree(root, ignore_errors=True)
+
+
 def self_test():
     """Kiểm tra bản đóng gói (PyInstaller hay bỏ sót module nạp động và file dữ liệu).
 
-    Trả danh sách (tên, lỗi hoặc None). Không kết nối database, không mở cửa sổ.
+    Trả danh sách (tên, lỗi hoặc None). Không đụng dữ liệu thật, không mở cửa sổ. PostgreSQL đi kèm (pgsql\bin
+    cạnh .exe) được thử trong thư mục tạm; bản .exe mà thiếu thư mục này là LỖI.
     """
     import importlib
 
@@ -218,9 +284,18 @@ def self_test():
             importlib.import_module("clr")                       # pythonnet: cầu nối tới WebView2
             importlib.import_module("webview.platforms.winforms")
 
+    def bundled_postgres():
+        bindir = embedded_pg.bundled_bindir()
+        if not bindir.is_dir():
+            raise FileNotFoundError(f"thiếu thư mục {bindir}")
+        check_embedded(bindir)
+
+    checks = [("Giao diện (static)", static_files), ("Migration (Alembic)", migrations),
+              ("Thư viện PostgreSQL", postgres_driver), ("Excel", excel), ("Cửa sổ (pywebview)", window)]
+    if getattr(sys, "frozen", False) or embedded_pg.bundled_bindir().is_dir():
+        checks.append(("PostgreSQL tích hợp", bundled_postgres))
     results = []
-    for name, check in (("Giao diện (static)", static_files), ("Migration (Alembic)", migrations),
-                        ("Thư viện PostgreSQL", postgres_driver), ("Excel", excel), ("Cửa sổ (pywebview)", window)):
+    for name, check in checks:
         try:
             check()
             results.append((name, None))
@@ -264,18 +339,35 @@ def main(argv=None):
     setup_logging()
     if args.self_test is not None:
         return run_self_test(args.self_test or None)
-    app = create_app()
-    server = Server.first_free(app, START_PORT).start()
-    log.info("Máy chủ nội bộ: %s", server.url)
+    pg, startup_error, settings = None, None, None
+    if config.use_embedded():
+        try:
+            pg, startup_error = start_embedded()
+        except embedded_pg.AlreadyRunning as exc:
+            log.info("%s", exc)
+            show_message(str(exc))
+            return 0
+        settings = pg.settings if pg else None
     try:
-        if args.browser or os.environ.get("NO_WINDOW"):
-            wait_in_browser(server.url)
-        elif not open_window(server.url):
-            wait_in_browser(server.url, "Không mở được cửa sổ phần mềm (cần Microsoft Edge WebView2 Runtime). "
-                                        "Phần mềm chuyển sang mở bằng trình duyệt.")
+        app = create_app(settings=settings, startup_error=startup_error)
+        server = Server.first_free(app, START_PORT).start()
+        log.info("Máy chủ nội bộ: %s", server.url)
+        try:
+            if args.browser or os.environ.get("NO_WINDOW"):
+                wait_in_browser(server.url)
+            elif not open_window(server.url):
+                wait_in_browser(server.url, "Không mở được cửa sổ phần mềm (cần Microsoft Edge WebView2 Runtime). "
+                                            "Phần mềm chuyển sang mở bằng trình duyệt.")
+        finally:
+            server.stop()     # chờ thao tác dài xong, đóng kết nối database
     finally:
-        server.stop()
-        log.info("Đã tắt phần mềm.")
+        if pg is not None:
+            try:
+                pg.stop()
+                log.info("Đã tắt PostgreSQL tích hợp.")
+            except embedded_pg.EmbeddedError as exc:
+                log.error("Không tắt được PostgreSQL tích hợp: %s", exc)
+    log.info("Đã tắt phần mềm.")
 
 
 if __name__ == "__main__":

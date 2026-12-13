@@ -71,12 +71,16 @@ def _ok(flag):
     return jsonify(error="Không tìm thấy dữ liệu cần thao tác"), 404
 
 
-def create_app(engine=None, settings=None):
-    """engine/settings: truyền vào khi kiểm thử; mặc định đọc config.ini + pgpass."""
+def create_app(engine=None, settings=None, startup_error=None):
+    """engine/settings: truyền vào khi kiểm thử; mặc định đọc config.ini + pgpass.
+    startup_error: (thông báo, chi tiết) khi không bật được PostgreSQL tích hợp; giao diện hiện trang hướng dẫn."""
     app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
     state = {"ready": None}
 
-    if engine is None:
+    if startup_error is not None:
+        engine = None
+        state["ready"] = db.Readiness(False, startup_error[0], startup_error[1], code=db.EMBEDDED_FAILED)
+    elif engine is None:
         try:
             settings = settings or config.load_db_settings()
             engine = database.make_engine(settings)

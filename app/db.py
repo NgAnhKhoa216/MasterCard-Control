@@ -15,6 +15,7 @@ from . import backup, config, database, schema
 # Mã trạng thái (Readiness.code) cho giao diện: mã kết nối của database.check_connection, cộng thêm:
 READY = "ok"
 CONFIG_ERROR = "config_error"
+EMBEDDED_FAILED = "embedded_failed"   # không bật được PostgreSQL tích hợp
 PREPARE_FAILED = "prepare_failed"
 
 

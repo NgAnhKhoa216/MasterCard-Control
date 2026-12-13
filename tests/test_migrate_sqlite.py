@@ -218,7 +218,8 @@ class MigrateTests(unittest.TestCase):
 
     def test_cli(self):
         settings = config.DbSettings(port=test_app.cluster.port, dbname=self.engine.url.database, user=APP_USER)
-        with mock.patch.object(config, "load_db_settings", return_value=settings):
+        with mock.patch.object(config, "use_embedded", return_value=False), \
+                    mock.patch.object(config, "load_db_settings", return_value=settings):
             out = io.StringIO()
             self.assertEqual(migrate_sqlite.main([str(self.src)], out=out), 0)
             self.assertIn("CHƯA GHI GÌ", out.getvalue())

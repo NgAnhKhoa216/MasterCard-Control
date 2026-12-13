@@ -29,6 +29,7 @@ class DbSettings:
     port: int = 5432
     dbname: str = "quan_ly_chuyen_tien"
     user: str = "qlct_app"
+    embedded: bool = False   # True: PostgreSQL tích hợp do phần mềm tự bật/tắt (app/embedded_pg.py)
 
 
 def config_dir(env=None):
@@ -88,6 +89,16 @@ def backup_dir(path=None, env=None):
     """Thư mục chứa file backup: [backup] dir hoặc QLCT_BACKUP_DIR; mặc định <thư mục cấu hình>\\backups."""
     value = _ini_or_env("backup", "dir", "QLCT_BACKUP_DIR", path, env)
     return Path(value) if value else config_dir(env) / "backups"
+
+
+def use_embedded(path=None, env=None):
+    """Dùng PostgreSQL tích hợp (mặc định), trừ khi người dùng cấu hình PostgreSQL cài riêng:
+    có mục [database] trong config.ini hoặc có biến môi trường QLCT_DB_*."""
+    env = os.environ if env is None else env
+    if any(env.get(key) for key in ENV_KEYS.values()):
+        return False
+    path = Path(path) if path else config_path(env)
+    return not _read_ini(path).has_section("database")
 
 
 def load_db_settings(path=None, env=None):

@@ -1,21 +1,22 @@
-# Build QuanLyChuyenTien.exe trên Windows (PyInstaller phải build trên Windows).
+# Build bản Windows (PyInstaller phải build trên Windows), kèm PostgreSQL tích hợp.
 #
 # - Mỗi lần push một nhánh, hoặc chạy tay (tab Actions -> "Windows build" -> Run workflow; nút này chỉ có khi
-#   workflow đã nằm trên nhánh mặc định): test + build. Tải file .exe ở mục Artifacts của lần chạy.
-# - Đẩy tag v* (ví dụ v1.0.0): build như trên rồi tạo bản phát hành NHÁP (draft) trên GitHub Releases,
-#   đính kèm .exe, script tạo database, hướng dẫn và SHA256SUMS.txt. Bản nháp chỉ người có quyền repo thấy;
-#   người dùng tự kiểm tra rồi bấm Publish.
+#   workflow đã nằm trên nhánh mặc định): test + build. Tải file zip ở mục Artifacts của lần chạy.
+# - Đẩy tag v<phiên bản> (phải trùng app/__init__.py, ví dụ v1.0.0): build như trên rồi PHÁT HÀNH trên
+#   GitHub Releases: QuanLyChuyenTien-<phiên bản>-windows-x64.zip + SHA256SUMS.txt.
 #
 # Trước khi build: chạy toàn bộ test trên Windows với PostgreSQL 17 có sẵn trong image windows-2025
-# (chỉ dùng initdb/pg_ctl để tạo cluster tạm; dịch vụ PostgreSQL của máy build không được bật).
-# Sau khi build: chạy `QuanLyChuyenTien.exe --self-test` để chắc file .exe có đủ thư viện và tài nguyên.
+# (initdb/pg_ctl tạo cluster tạm; dịch vụ PostgreSQL của máy build không được bật).
+# Sau khi build: chép PostgreSQL đó vào bản phát hành (scripts/bundle_postgres.ps1) rồi chạy
+# `QuanLyChuyenTien.exe --self-test`: kiểm tra thư viện, tài nguyên, và thử trọn vòng đời PostgreSQL đi kèm
+# (tạo dữ liệu, bật, tạo bảng, sao lưu, tắt) với PostgreSQL của máy build bị bỏ khỏi PATH.
 name: Windows build
 
 on:
   workflow_dispatch:
   push:
     branches: ["**"]   # mỗi lần push nhánh: test + build, tải .exe ở mục Artifacts (không phát hành)
-    tags: ["v*"]       # tag v*: thêm bước tạo bản phát hành nháp
+    tags: ["v*"]       # tag v*: thêm bước phát hành
 
 permissions:
   contents: read
@@ -53,43 +54,56 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python -m unittest discover -s tests -v
 
-      - name: Build .exe
+      - name: Build
         run: python -m PyInstaller --noconfirm --clean QuanLyChuyenTien.spec
 
-      - name: Tự kiểm tra file .exe
+      - name: Chép PostgreSQL vào bản phát hành
         shell: pwsh
-        timeout-minutes: 5
+        run: ./scripts/bundle_postgres.ps1 -Source (Split-Path $env:PGBIN) -Dest dist\QuanLyChuyenTien\pgsql
+
+      - name: Tự kiểm tra bản phát hành
+        shell: pwsh
+        timeout-minutes: 8
         run: |
-          $p = Start-Process -FilePath dist\QuanLyChuyenTien.exe -ArgumentList '--self-test', 'dist\self_test.txt' -PassThru
-          $done = $p.WaitForExit(180000)
+          # Chỉ được dùng PostgreSQL đi kèm: bỏ PostgreSQL của máy build khỏi PATH (thiếu DLL thì phải lỗi ở đây)
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and $_ -notmatch 'PostgreSQL' }) -join ';'
+          $exe = 'dist\QuanLyChuyenTien\QuanLyChuyenTien.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-test', 'dist\self_test.txt' -PassThru
+          $done = $p.WaitForExit(300000)
           "--- self_test.txt"
           if (Test-Path dist\self_test.txt) { Get-Content -Encoding utf8 dist\self_test.txt } else { "(chưa có file kết quả)" }
-          "--- ngăn xếp (nếu treo quá 60 giây)"
+          "--- ngăn xếp (nếu treo quá thời gian chờ)"
           if (Test-Path dist\self_test.txt.stack.txt) { Get-Content dist\self_test.txt.stack.txt }
           "--- app.log"
           $log = Join-Path $env:APPDATA 'QuanLyChuyenTien\logs\app.log'
           if (Test-Path $log) { Get-Content -Encoding utf8 -Tail 40 $log } else { "(không có $log)" }
-          if (-not $done) {
-            "--- Tiến trình còn chạy sau 180 giây:"
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'QuanLy*' -or $_.ParentProcessId -eq $p.Id } |
-              Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List
-            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-            Get-Process QuanLyChuyenTien -ErrorAction SilentlyContinue | Stop-Process -Force
-            throw "Tự kiểm tra không kết thúc sau 180 giây"
+          $left = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "*\dist\QuanLyChuyenTien\*" }
+          if ($left) {
+            "--- Tiến trình còn chạy:"
+            $left | Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List
+            $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           }
+          if (-not $done) { throw "Tự kiểm tra không kết thúc sau 300 giây" }
           if ($p.ExitCode -ne 0) { throw "Tự kiểm tra không đạt (mã $($p.ExitCode))" }
+          if ($left) { throw "Còn tiến trình chạy sau khi tự kiểm tra xong (PostgreSQL không được tắt?)" }
 
-      - name: Gom file phát hành + SHA256SUMS.txt
+      - name: Đóng gói zip + SHA256SUMS.txt
+        id: pack
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force release | Out-Null
-          Copy-Item dist\QuanLyChuyenTien.exe, scripts\setup_database.ps1, docs\HUONG_DAN_CAI_DAT.md, `
-                    docs\SAO_LUU_KHOI_PHUC.md, docs\KIEM_THU_WINDOWS.md -Destination release
-          $lines = Get-ChildItem release -File | Sort-Object Name | ForEach-Object {
-            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          $version = python -c "import app; print(app.__version__)"
+          if ($env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME không trùng phiên bản trong app/__init__.py ($version)"
           }
-          $lines | Out-File -FilePath release\SHA256SUMS.txt -Encoding ascii
+          Copy-Item docs\HUONG_DAN_CAI_DAT.md, docs\SAO_LUU_KHOI_PHUC.md, docs\KIEM_THU_WINDOWS.md `
+                    -Destination dist\QuanLyChuyenTien
+          New-Item -ItemType Directory -Force release | Out-Null
+          $zip = "QuanLyChuyenTien-$version-windows-x64.zip"
+          Compress-Archive -Path dist\QuanLyChuyenTien -DestinationPath "release\$zip"
+          "$((Get-FileHash "release\$zip" -Algorithm SHA256).Hash.ToLower())  $zip" |
+            Out-File -FilePath release\SHA256SUMS.txt -Encoding ascii
           Get-Content release\SHA256SUMS.txt
+          "{0:N1} MB" -f ((Get-Item "release\$zip").Length / 1MB)
           Copy-Item dist\self_test.txt release\self_test.txt
 
       - uses: actions/upload-artifact@v4
@@ -110,13 +124,21 @@ jobs:
           name: QuanLyChuyenTien-windows
           path: release
 
-      - name: Tạo bản phát hành nháp
+      - name: Phát hành
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           cd release
-          gh release create "$TAG" QuanLyChuyenTien.exe setup_database.ps1 SHA256SUMS.txt \
-            HUONG_DAN_CAI_DAT.md SAO_LUU_KHOI_PHUC.md KIEM_THU_WINDOWS.md \
-            --repo "$GITHUB_REPOSITORY" --draft --title "$TAG" \
-            --notes "Bản build tự động từ tag $TAG. Cài đặt: xem HUONG_DAN_CAI_DAT.md. Kiểm tra SHA256SUMS.txt trước khi chạy."
+          cat > notes.md <<'NOTES'
+          **Cài đặt:** tải file `.zip`, giải nén vào một thư mục (ví dụ `D:\QuanLyChuyenTien`), mở `QuanLyChuyenTien.exe`.
+          Không cần cài PostgreSQL: phần mềm mang theo PostgreSQL riêng, tự tạo dữ liệu ở lần mở đầu tiên.
+
+          - Dữ liệu nằm ở `%LOCALAPPDATA%\QuanLyChuyenTien` (không nằm trong thư mục giải nén): cập nhật bản mới thì
+            đóng phần mềm, xóa thư mục cũ, giải nén bản mới; dữ liệu giữ nguyên.
+          - Kiểm tra file tải về: so mã SHA256 của file zip với `SHA256SUMS.txt`
+            (PowerShell: `Get-FileHash QuanLyChuyenTien-*.zip`).
+          - Hướng dẫn đầy đủ: `HUONG_DAN_CAI_DAT.md` trong file zip.
+          NOTES
+          gh release create "$TAG" QuanLyChuyenTien-*-windows-x64.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --title "QuanLyChuyenTien $TAG" --notes-file notes.md

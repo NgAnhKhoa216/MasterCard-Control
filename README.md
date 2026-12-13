@@ -32,17 +32,27 @@ Mã nhân viên không phân biệt hoa thường và khoảng trắng thừa (v
 
 ## Cài đặt
 
-Cần có: PostgreSQL 17 trở lên (bộ cài chính thức, chạy như dịch vụ Windows) và Microsoft Edge WebView2
-Runtime (có sẵn trên Windows 10/11 cập nhật).
+Người dùng: tải file zip ở GitHub Releases, giải nén, mở `QuanLyChuyenTien.exe`. Xem
+`docs/HUONG_DAN_CAI_DAT.md`. Cần Microsoft Edge WebView2 Runtime (có sẵn trên Windows 10/11 cập nhật).
 
-1. Cài PostgreSQL. Phần mềm **không** tự bật, tắt hay cài PostgreSQL.
-2. Chạy một lần để tạo user, database, `pgpass.conf` và `config.ini`:
-   `powershell -ExecutionPolicy Bypass -File scripts\setup_database.ps1`
-3. Mở `QuanLyChuyenTien.exe` (hoặc `python launcher.py` khi chạy từ mã nguồn). Lần đầu, phần mềm tự tạo bảng.
+**PostgreSQL tích hợp (mặc định)** — `app/embedded_pg.py`, giống các phần mềm nội bộ khác: bản phát hành mang
+theo PostgreSQL (thư mục `pgsql\` cạnh `.exe`), không cần cài riêng.
+- Lần mở đầu: `initdb` vào thư mục tạm rồi mới đổi tên thành `pgdata` (lỗi giữa chừng không để lại dữ liệu dở),
+  tạo user `qlct_app` (không phải superuser) và database `quan_ly_chuyen_tien`, mật khẩu ngẫu nhiên trong
+  `pgpass.conf`. Đã có `pgdata` thì không bao giờ tạo lại hay xóa.
+- Mở phần mềm: bật PostgreSQL; đóng: chờ thao tác dài xong, đóng kết nối, rồi tắt PostgreSQL (`pg_ctl stop -m fast`).
+- Chỉ nghe 127.0.0.1, cổng riêng (khác 5432; cổng bị chương trình khác chiếm thì tự đổi).
+- Một cửa sổ phần mềm tại một thời điểm (khóa `server.lock`; mở lần hai thì báo và thoát). Phần mềm bị tắt ngang
+  mà PostgreSQL còn chạy: lần mở sau dùng tiếp server đó.
+- Dữ liệu: `%LOCALAPPDATA%\QuanLyChuyenTien\` (`pgdata\`, `pgpass.conf`, `server.log`); đổi bằng `QLCT_DATA_DIR`.
 
-Nếu database chưa dùng được (dịch vụ PostgreSQL đang dừng, sai mật khẩu, chưa có database…), phần mềm
-hiện trang hướng dẫn tiếng Việt; sửa xong bấm **Thử lại**. Khi cấu trúc database cũ hơn phần mềm, trang
-này có nút **Sao lưu và nâng cấp**: phần mềm sao lưu trước, rồi mới nâng cấp; nâng cấp lỗi thì dữ liệu giữ nguyên.
+**PostgreSQL cài riêng** — khi `config.ini` có mục `[database]` (hoặc có biến `QLCT_DB_*`): chạy một lần
+`powershell -ExecutionPolicy Bypass -File scripts\setup_database.ps1` để tạo user, database, `pgpass.conf` và
+`config.ini`. Ở chế độ này phần mềm **không** tự bật, tắt hay cài PostgreSQL.
+
+Nếu database chưa dùng được, phần mềm hiện trang hướng dẫn tiếng Việt; sửa xong bấm **Thử lại**. Khi cấu trúc
+database cũ hơn phần mềm, trang này có nút **Sao lưu và nâng cấp**: phần mềm sao lưu trước, rồi mới nâng cấp;
+nâng cấp lỗi thì dữ liệu giữ nguyên.
 
 Chạy từ mã nguồn (máy phát triển):
 
@@ -53,8 +63,11 @@ pip install -r requirements.txt
 python launcher.py                 # cửa sổ riêng; thêm --browser để mở bằng trình duyệt
 ```
 
-Cấu hình kết nối: `%APPDATA%\QuanLyChuyenTien\config.ini` (host, port, database, user; **không** có mật khẩu)
-và `%APPDATA%\postgresql\pgpass.conf` (mật khẩu). Nhật ký: `%APPDATA%\QuanLyChuyenTien\logs\app.log`.
+Chạy từ mã nguồn cũng dùng PostgreSQL tích hợp, với PostgreSQL 17+ có sẵn trên máy (`QLCT_PG_BINDIR`, `pg_config`,
+`/usr/lib/postgresql/*/bin` hoặc `C:\Program Files\PostgreSQL\*\bin`).
+
+Chế độ cài riêng: `%APPDATA%\QuanLyChuyenTien\config.ini` (host, port, database, user; **không** có mật khẩu) và
+`%APPDATA%\postgresql\pgpass.conf` (mật khẩu). Nhật ký: `%APPDATA%\QuanLyChuyenTien\logs\app.log`.
 
 ## Chuyển dữ liệu từ file Excel hiện tại
 
@@ -69,9 +82,10 @@ chuyển khoản cả tháng 11 = 2.098.570.138, phí phục vụ = 76.561.523, 
 
 ## Chuyển dữ liệu từ bản cũ (SQLite)
 
-Bản cũ lưu dữ liệu trong file `chuyen_tien.db`. Chuyển **một lần**, trên máy đã cài PostgreSQL và chạy
-`setup_database.ps1`, **trước khi** nhập liệu mới (database đã có dữ liệu thì công cụ từ chối, không ghi đè).
-Cần mã nguồn và Python (như mục "Chạy từ mã nguồn" ở trên):
+Bản cũ lưu dữ liệu trong file `chuyen_tien.db`. Chuyển **một lần**, **trước khi** nhập liệu mới (database đã
+có dữ liệu thì công cụ từ chối, không ghi đè). Cần mã nguồn và Python (như mục "Chạy từ mã nguồn" ở trên).
+Với PostgreSQL tích hợp: **đóng phần mềm trước**; công cụ tự bật PostgreSQL trong lúc chạy rồi tắt (công cụ sao
+lưu `python -m app.backup` cũng vậy).
 
 ```bash
 python -m app.migrate_sqlite "D:\duong dan\chuyen_tien.db"             # chỉ kiểm tra, không ghi gì
@@ -92,9 +106,9 @@ nâng cấp cấu trúc database.
 python -m unittest discover -s tests -v
 ```
 
-Test tự chạy một PostgreSQL tạm (cần `initdb`, `pg_ctl` bản 17+; chọn bản bằng `QLCT_PG_BINDIR`) trên một
-cổng trống khác 5432, rồi xóa khi xong. Khi chạy test, các đường dẫn cấu hình, `pgpass`, thư mục sao lưu đều
-trỏ vào thư mục tạm và các biến `PG*` / `QLCT_*` của máy bị bỏ qua, nên test không bao giờ chạm cấu hình,
+Test tự chạy một PostgreSQL tạm (cần `initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore` bản 17+; chọn bản
+bằng `QLCT_PG_BINDIR`) trên một cổng trống khác 5432, rồi xóa khi xong. Khi chạy test, các đường dẫn cấu hình,
+`pgpass`, thư mục sao lưu, dữ liệu PostgreSQL tích hợp đều trỏ vào thư mục tạm và các biến `PG*` / `QLCT_*` của máy bị bỏ qua, nên test không bao giờ chạm cấu hình,
 mật khẩu, bản sao lưu hay database thật. Các test đối chiếu với file Excel mẫu chỉ chạy khi có biến
 `CHUYEN_TIEN_SAMPLE`. Không tìm thấy PostgreSQL thì các test cần database bị bỏ qua; đặt `QLCT_REQUIRE_PG=1`
 (CI luôn đặt) để khi đó test báo lỗi thay vì bỏ qua.
@@ -113,6 +127,7 @@ run.py                 máy chủ để phát triển
 app/
   config.py            cấu hình kết nối, mệnh giá, loại đối tượng, mã đặc biệt
   database.py          kết nối PostgreSQL, kiểm tra kết nối/dịch vụ
+  embedded_pg.py       PostgreSQL tích hợp: tạo dữ liệu lần đầu, bật/tắt cùng phần mềm
   schema.py, migrations/  cấu trúc database (Alembic)
   db.py                chuẩn bị database khi khởi động, nâng cấp sau khi sao lưu
   backup.py            sao lưu / khôi phục (pg_dump / pg_restore)
@@ -122,31 +137,37 @@ app/
   exporter.py          xuất báo cáo Excel
   web.py               máy chủ Flask + API JSON
   static/              giao diện (index.html, app.js, style.css)
-scripts/setup_database.ps1  tạo user/database lần đầu
+scripts/setup_database.ps1  chế độ PostgreSQL cài riêng: tạo user/database lần đầu
+scripts/bundle_postgres.ps1 chép PostgreSQL vào bản phát hành
 tests/                 kiểm thử
-QuanLyChuyenTien.spec  thiết lập PyInstaller (đóng gói .exe)
-build_exe.bat          build .exe trên máy Windows
-.github/workflows/windows-build.yml  build .exe + phát hành nháp trên GitHub
+QuanLyChuyenTien.spec  thiết lập PyInstaller (đóng gói dạng thư mục)
+build_exe.bat          build bản phát hành trên máy Windows
+.github/workflows/windows-build.yml  test + build + phát hành trên GitHub
 docs/HUONG_DAN_CAI_DAT.md  hướng dẫn cài cho người dùng
 docs/KIEM_THU_WINDOWS.md   danh sách kiểm thử trên Windows 11
 ```
 
-## Đóng gói thành file .exe (Windows)
+## Đóng gói bản phát hành (Windows)
 
-PyInstaller phải build trên Windows. Mọi thiết lập nằm trong `QuanLyChuyenTien.spec`, dùng chung cho hai cách:
+PyInstaller phải build trên Windows. Mọi thiết lập nằm trong `QuanLyChuyenTien.spec` (dạng **thư mục**:
+`QuanLyChuyenTien.exe` + `_internal\`; bản một file phải giải nén ra thư mục tạm mỗi lần mở nên chậm). Sau đó
+`scripts\bundle_postgres.ps1` chép PostgreSQL 17+ của máy build vào `pgsql\` (chỉ phần cần chạy server, tạo dữ
+liệu, sao lưu/khôi phục; kèm thư viện Visual C++ và giấy phép PostgreSQL).
 
 **Cách 1: GitHub Actions (khuyên dùng)** — `.github/workflows/windows-build.yml`, chạy trên `windows-2025`:
-chạy toàn bộ test với PostgreSQL 17, build `.exe`, chạy `QuanLyChuyenTien.exe --self-test`, rồi gom
-`.exe` + `setup_database.ps1` + hướng dẫn + `SHA256SUMS.txt`.
+chạy toàn bộ test với PostgreSQL 17, build, chép PostgreSQL vào, chạy `QuanLyChuyenTien.exe --self-test` (thử
+trọn vòng đời PostgreSQL đi kèm, với PostgreSQL của máy build bị bỏ khỏi PATH), rồi nén
+`QuanLyChuyenTien-<phiên bản>-windows-x64.zip` + `SHA256SUMS.txt`.
 - Mỗi lần push một nhánh (hoặc chạy tay: tab **Actions** → **Windows build** → **Run workflow**): tải file ở mục **Artifacts**.
-- Phát hành: đẩy tag, ví dụ `git tag v1.0.0 && git push origin v1.0.0` → tạo bản **nháp** trên GitHub
-  Releases; kiểm tra (`docs/KIEM_THU_WINDOWS.md`) rồi mới bấm **Publish**.
+- Phát hành: sửa `__version__` trong `app/__init__.py`, rồi đẩy tag trùng phiên bản, ví dụ
+  `git tag v1.0.0 && git push origin v1.0.0` → bản phát hành trên GitHub Releases (tag khác phiên bản thì dừng).
 
 **Cách 2: trên máy Windows**
-1. Cài Python 3.13 (hoặc 3.12) từ python.org, chọn cài kèm **py launcher**.
+1. Cài Python 3.13 (hoặc 3.12) từ python.org, chọn cài kèm **py launcher**; cài PostgreSQL 17+ (chỉ để lấy file
+   chép vào bản phát hành; chọn khác bằng `set QLCT_PG_HOME=<thư mục cài>`).
 2. Nhấp đúp `build_exe.bat`. Chờ 1–3 phút. Script build xong sẽ tự chạy `--self-test`; không đạt thì báo BUILD FAILED.
-3. Lấy file `dist\QuanLyChuyenTien.exe`.
+3. Lấy cả thư mục `dist\QuanLyChuyenTien`.
 
 Hướng dẫn cài cho người dùng: `docs/HUONG_DAN_CAI_DAT.md`. Đóng cửa sổ là tắt phần mềm (nếu đang nhập
-Excel / sao lưu / khôi phục thì chờ xong mới tắt hẳn); PostgreSQL vẫn chạy bình thường. Nếu máy thiếu
-WebView2, phần mềm mở bằng trình duyệt và hiện một hộp thông báo; bấm OK ở hộp đó để tắt.
+Excel / sao lưu / khôi phục thì chờ xong mới tắt hẳn), rồi tắt PostgreSQL tích hợp. Nếu máy thiếu WebView2,
+phần mềm mở bằng trình duyệt và hiện một hộp thông báo; bấm OK ở hộp đó để tắt.

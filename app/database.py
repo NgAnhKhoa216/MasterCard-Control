@@ -93,7 +93,10 @@ def _messages(settings):
             f"Chưa có database \"{settings.dbname}\". Hãy chạy bước tạo database lần đầu theo hướng dẫn cài đặt."
         ),
         UNKNOWN: "Không kết nối được database. Xem chi tiết lỗi bên dưới.",
-    }
+    } | ({
+        SERVER_UNREACHABLE: ("PostgreSQL tích hợp của phần mềm đã dừng. Đóng phần mềm rồi mở lại; nếu vẫn lỗi, "
+                             "khởi động lại máy."),
+    } if settings.embedded else {})
 
 
 def _port_open(settings):
@@ -195,6 +198,8 @@ def check_connection(engine, settings):
     """Thử kết nối và chạy SELECT 1. Không ném lỗi: luôn trả về DbStatus."""
     msgs = _messages(settings)
     if not _port_open(settings):
+        if settings.embedded:          # không liên quan dịch vụ PostgreSQL cài riêng trên Windows
+            return DbStatus(SERVER_UNREACHABLE, msgs[SERVER_UNREACHABLE])
         services = postgres_services()
         if services == []:
             return DbStatus(SERVER_UNREACHABLE, (

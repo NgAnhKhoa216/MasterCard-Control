@@ -400,3 +400,33 @@ Chi tiết: `docs/reviews/PHASE9_REVIEW.md` mục 4.
 - Lần chạy 8 (run 49132583968, commit `93f8d73`): **đạt toàn bộ**. 200 test trên Windows OK (17 bỏ qua đúng dự kiến), build, `--self-test` của `.exe` ĐẠT 5/5, gom file + `SHA256SUMS.txt`, artifact `QuanLyChuyenTien-windows` (hết hạn 2027-03-13). Đã tải artifact về kiểm: SHA256 cả 5 file khớp; `QuanLyChuyenTien.exe` là PE32+ GUI x86-64 (~24 MB); `setup_database.ps1` CRLF + BOM UTF-8 (đúng cho Windows PowerShell 5).
 - Chưa kiểm (cần máy Windows 11 có màn hình): mở cửa sổ WebView2 thật, hộp thoại lưu file khi Xuất Excel, dịch vụ PostgreSQL thật, `setup_database.ps1` — theo `docs/KIEM_THU_WINDOWS.md`.
 
+## 17. PostgreSQL tích hợp + bản phát hành (2026-12-14)
+
+Người dùng quyết định: app nội bộ, không cần PostgreSQL cài riêng, làm **giống các repo trước** (KPI, Chấm công: Tauri +
+`postgresql_embedded`, PostgreSQL đi kèm bản cài, app tự bật/tắt) và **phát hành luôn**. Thay cho ràng buộc cũ "PostgreSQL
+là dịch vụ cài riêng, app không bao giờ bật/tắt" (ràng buộc đó vẫn giữ cho chế độ cài riêng).
+
+- `app/embedded_pg.py`: chế độ mặc định khi `config.ini` không có `[database]` và không có `QLCT_DB_*`.
+  - Lần đầu: `initdb` (scram-sha-256, UTF8, builtin C.UTF-8) vào `pgdata.tmp-*` rồi đổi tên thành `pgdata`; mật khẩu
+    ngẫu nhiên (superuser + `qlct_app` không phải superuser) chỉ nằm trong `pgpass.conf` (0600 trên Linux) của thư mục
+    dữ liệu; `PGPASSFILE` của tiến trình trỏ vào đó. Có `pgdata` mà thiếu `pgpass.conf`: báo lỗi, KHÔNG tạo lại.
+  - Cổng riêng (khác 5432), lưu trong `pgdata/qlct.conf` (include từ postgresql.conf); bị chiếm thì đổi cổng.
+    `listen_addresses = '127.0.0.1'`, log xoay vòng 7 ngày trong `pgdata/log`.
+  - `server.lock` (msvcrt / flock): một cửa sổ phần mềm; mở lần hai thì báo và thoát. Bị tắt ngang mà server còn chạy:
+    lần sau dùng tiếp (đọc cổng từ `postmaster.pid`).
+  - Đóng phần mềm: `Server.stop()` (chờ thao tác dài, dispose engine) rồi `pg_ctl stop -m fast`.
+  - `python -m app.backup` / `app.migrate_sqlite`: tự bật/tắt server trong lúc chạy lệnh (phần mềm phải đang đóng).
+- Đóng gói: PyInstaller dạng thư mục (bản một file phải giải nén mỗi lần mở) + `scripts/bundle_postgres.ps1` chép
+  PostgreSQL 17 của máy build (bin cần thiết + DLL, lib/*.dll, share trừ locale, VC++ runtime, COPYRIGHT) vào `pgsql\`.
+  CI: `--self-test` thử trọn vòng đời PostgreSQL đi kèm (tạo, bật, tạo bảng, `pg_dump`, tắt) trong thư mục tạm với
+  PostgreSQL của máy build bị bỏ khỏi PATH, và kiểm không còn tiến trình nào từ thư mục phát hành. Tag `v<phiên bản>`
+  (phải trùng `app/__init__.py`) → GitHub Release (zip + SHA256SUMS.txt), không còn bản nháp.
+- Test mới `tests/test_embedded.py` (18): lần đầu, giữ dữ liệu + mật khẩu qua khởi động lại, cửa sổ thứ hai, phần mềm
+  bị tắt ngang, cổng bị chiếm, thiếu pgpass không tạo lại (so từng file), initdb lỗi giữa chừng không để lại gì, lỗi sau
+  khi bật thì tắt + nhả khóa, chọn chế độ, trang hướng dẫn, `launcher.main` bật/tắt thật, cửa sổ thứ hai qua
+  `main`, self-test, CLI sao lưu. Thử đột biến: bỏ khóa → 2 test hỏng; bỏ `pg.stop()` khi đóng → test `main` hỏng.
+  Các test cũ của chế độ cài riêng ghim `use_embedded=False`. Linux: 218 test OK (15 bỏ qua như cũ).
+- Bản đóng gói thử trên Linux (`pgsql/bin` trỏ tới PostgreSQL 18 của máy): self-test 6/6 ĐẠT; bỏ `pgsql` → KHÔNG ĐẠT.
+- Lỗi do chính Claude Code gây ra khi thử đột biến: một PostgreSQL tạm còn chạy sau test hỏng (đã tắt bằng PID).
+  Sửa: test luôn `pg_ctl stop -m immediate` thư mục của nó trước khi xóa; thử lại đột biến không còn sót.
+

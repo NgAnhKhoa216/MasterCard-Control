@@ -471,10 +471,16 @@ class SelfTestTests(unittest.TestCase):
 
 
 class LauncherTests(unittest.TestCase):
+    """Chế độ PostgreSQL cài riêng (config.ini có [database]): phần mềm không bật/tắt PostgreSQL.
+    Chế độ tích hợp: tests/test_embedded.py."""
+
     def setUp(self):
         self.engine, self.settings = new_database()
         self.addCleanup(self.engine.dispose)
         self.app = create_app(self.engine, self.settings)
+        external = mock.patch.object(launcher.config, "use_embedded", return_value=False)
+        external.start()
+        self.addCleanup(external.stop)
 
     def test_server_serves_on_localhost_and_stops(self):
         server = launcher.Server.first_free(self.app, 18000).start()

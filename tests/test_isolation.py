@@ -18,6 +18,8 @@ class IsolationTests(unittest.TestCase):
         self.assertTrue(inside(config.config_path(), root))
         self.assertTrue(inside(config.pgpass_path(), root))
         self.assertTrue(inside(config.backup_dir(), root))
+        from app import embedded_pg
+        self.assertTrue(inside(embedded_pg.data_root(), root))   # dữ liệu PostgreSQL tích hợp
 
     def test_no_libpq_or_app_overrides(self):
         for key in pg_cluster.LIBPQ_VARS:

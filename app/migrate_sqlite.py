@@ -298,11 +298,22 @@ def main(argv=None, out=sys.stdout):
     p.add_argument("--confirm", action="store_true", help="chuyển thật (không có thì chỉ kiểm tra)")
     args = p.parse_args(argv)
 
+    from . import embedded_pg
     try:
-        settings = config.load_db_settings()
+        with embedded_pg.command_line_settings() as settings:
+            return _run(args, settings, out)
     except config.ConfigError as exc:
         print(f"Lỗi cấu hình: {exc}", file=out)
         return 2
+    except embedded_pg.AlreadyRunning:
+        print("Phần mềm đang mở. Đóng phần mềm rồi chạy lại lệnh này.", file=out)
+        return 2
+    except embedded_pg.EmbeddedError as exc:
+        print(f"Không bật được PostgreSQL tích hợp: {exc}", file=out)
+        return 2
+
+
+def _run(args, settings, out):
     engine = database.make_engine(settings)
     try:
         status = database.check_connection(engine, settings)

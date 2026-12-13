@@ -42,6 +42,8 @@ def isolate_environment():
     os.environ.update({
         "APPDATA": str(SANDBOX / "appdata"),          # Windows: config.ini, pgpass.conf, backups, logs
         "XDG_CONFIG_HOME": str(SANDBOX / "config"),   # Linux
+        "LOCALAPPDATA": str(SANDBOX / "localappdata"),  # Windows: dữ liệu PostgreSQL tích hợp
+        "XDG_DATA_HOME": str(SANDBOX / "data"),         # Linux
         "QLCT_BACKUP_DIR": str(SANDBOX / "backups"),
         "PGPASSFILE": str(empty_pgpass),              # module nào cần mật khẩu thì tự trỏ tới pgpass của nó
     })

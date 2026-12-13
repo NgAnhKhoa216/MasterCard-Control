@@ -230,7 +230,8 @@ class CliTests(unittest.TestCase):
         engine, settings = new_database()
         directory = Path(tempfile.mkdtemp())
         try:
-            with mock.patch.object(config, "load_db_settings", return_value=settings), \
+            with mock.patch.object(config, "use_embedded", return_value=False), \
+                    mock.patch.object(config, "load_db_settings", return_value=settings), \
                     mock.patch.dict(os.environ, {"QLCT_BACKUP_DIR": str(directory)}):
                 out = io.StringIO()
                 self.assertEqual(backup.main(["create"], out=out), 0)
@@ -855,7 +856,8 @@ class CliNoMetadataTests(unittest.TestCase):  # M2
         try:
             info = backup.create_backup(engine, settings, "x", directory)
             info.path.with_suffix(".json").unlink()
-            with mock.patch.object(config, "load_db_settings", return_value=settings), \
+            with mock.patch.object(config, "use_embedded", return_value=False), \
+                    mock.patch.object(config, "load_db_settings", return_value=settings), \
                     mock.patch.dict(os.environ, {"QLCT_BACKUP_DIR": str(directory)}):
                 out = io.StringIO()
                 self.assertEqual(backup.main(["restore", str(info.path), "--confirm"], out=out), 1)
