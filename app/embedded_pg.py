@@ -295,12 +295,15 @@ class EmbeddedServer:
     def _ensure_database(self):
         """Tạo user + database của phần mềm nếu chưa có (lần đầu, hoặc lần trước bị tắt ngang giữa chừng)."""
         settings = self.settings
-        app_password = read_pgpass(self.pgpass).get(settings.user)
-        if not app_password:
-            raise EmbeddedError(f"File {self.pgpass} thiếu mật khẩu của user {settings.user}.")
+        passwords = read_pgpass(self.pgpass)
+        for user in (SUPERUSER, settings.user):
+            if not passwords.get(user):
+                raise EmbeddedError(f"File {self.pgpass} thiếu mật khẩu của user {user}.")
+        app_password = passwords[settings.user]
         try:
+            # Đưa thẳng mật khẩu: libpq ưu tiên biến PGPASSWORD của máy (nếu có) hơn passfile
             with psycopg.connect(host=HOST, port=self.port, user=SUPERUSER, dbname="postgres",
-                                 passfile=str(self.pgpass), connect_timeout=10, autocommit=True,
+                                 password=passwords[SUPERUSER], connect_timeout=10, autocommit=True,
                                  application_name=config.APP_NAME) as conn:
                 if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (settings.user,)).fetchone() is None:
                     conn.execute(sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {}")
@@ -366,14 +369,16 @@ class EmbeddedServer:
         return f"\nNhật ký PostgreSQL ({self.log}):\n{tail}" if tail else ""
 
 
-ENV_KEYS = ("PGPASSFILE", "QLCT_PG_BIN")
+ENV_KEYS = ("PGPASSFILE", "PGPASSWORD", "QLCT_PG_BIN")
 
 
 def use_env(server):
     """psycopg và pg_dump/pg_restore (sao lưu) đọc mật khẩu từ pgpass.conf của PostgreSQL tích hợp, và dùng
     pg_dump/pg_restore đi kèm (cùng phiên bản với server) nếu người dùng chưa chỉ định [tools] pg_bin.
+    PGPASSWORD của máy (nếu có) bị bỏ: libpq ưu tiên nó hơn pgpass.conf nên sẽ báo sai mật khẩu.
     Trả giá trị cũ của các biến để restore_env() đặt lại."""
     saved = {key: os.environ.get(key) for key in ENV_KEYS}
+    os.environ.pop("PGPASSWORD", None)
     os.environ["PGPASSFILE"] = str(server.pgpass)
     if config.pg_bin_dir() is None:
         os.environ["QLCT_PG_BIN"] = str(server.bindir)

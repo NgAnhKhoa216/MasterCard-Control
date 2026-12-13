@@ -433,4 +433,10 @@ là dịch vụ cài riêng, app không bao giờ bật/tắt" (ràng buộc đ�
   ...pw-*.tmp: Permission denied`. Thư mục dữ liệu của test nằm trong SANDBOX (mkdtemp → ACL chỉ-chủ-sở-hữu trên
   Python 3.13, cùng nguyên nhân CI run 1). Lỗi của test, không phải của phần mềm (`%LOCALAPPDATA%` có quyền thường;
   self-test tạo thư mục thường). Sửa: test dùng `pg_cluster.cluster_root()`.
+- CI run 49140625311 (commit `f1fb202`): 218 test Windows OK, build + chép PostgreSQL 17.12 (78,7 MB) OK; self-test
+  `.exe` LỖI: `password authentication failed for user "postgres"`. Nguyên nhân: image Windows của GitHub đặt
+  `PGPASSWORD`; libpq ưu tiên biến này hơn passfile. Test không thấy vì pg_cluster xóa biến `PG*`. **Lỗi thật của
+  phần mềm** (máy người dùng có thể có biến này). Sửa: `_ensure_database` đưa thẳng mật khẩu superuser;
+  `embedded_pg.use_env` bỏ `PGPASSWORD` khỏi tiến trình (trả lại sau với CLI). Test mới tái hiện (lỗi trước khi sửa);
+  thử đột biến: bỏ dòng xóa `PGPASSWORD` → test hỏng. Linux: 219 OK.
 

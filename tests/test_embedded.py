@@ -97,6 +97,16 @@ class LifecycleTests(Base):
         with self.engine(again).connect() as conn:
             self.assertEqual(conn.execute(text("SELECT ho_ten FROM staff WHERE ma_key = 'nv1'")).scalar_one(), "Thử")
 
+    def test_password_variable_on_machine_is_ignored(self):
+        # Máy có sẵn PGPASSWORD (máy build GitHub đặt PGPASSWORD=root; người từng cài công cụ PostgreSQL):
+        # libpq ưu tiên biến này hơn pgpass.conf -> trước đây báo sai mật khẩu
+        os.environ["PGPASSWORD"] = "mat-khau-cua-may"
+        srv = self.server().start()
+        embedded_pg.use_env(srv)
+        engine = database.make_engine(srv.settings)
+        self.addCleanup(engine.dispose)
+        self.assertTrue(db.prepare(engine, srv.settings).ok)
+
     def test_second_window_is_refused_and_first_keeps_running(self):
         first = self.server().start()
         with self.assertRaises(embedded_pg.AlreadyRunning):
